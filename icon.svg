@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Tweakerdex">
+  <rect width="512" height="512" rx="112" fill="#0b0e14"/>
+  <rect x="14" y="14" width="484" height="484" rx="100" fill="none" stroke="#1d2740" stroke-width="6"/>
+  <g transform="translate(86 86) scale(14.2)" fill="none" stroke="#5dcaa5"
+     stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M4 20c8-1 14-6 15-16-6 0-14 3-14 11 0 2 0 3-1 5z"/>
+    <path d="M8.5 15.5 4 20"/>
+  </g>
+</svg>
