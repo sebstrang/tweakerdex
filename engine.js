@@ -77,7 +77,8 @@ function birdIndex() {
     d.collected.forEach((s) => { if (!listed.has(s.slug)) { listed.add(s.slug); list.push({ ...s, in_dex: true, collection: kept.has(s.slug) }); } });
     // Collection birds (London Wetland Centre's Hawaiian Geese…) can be picked when adding photos.
     const aka = new Map((d.captive_species || []).map((s) => [s.slug, s.aka]));
-    list.forEach((s) => { if (aka.get(s.slug)?.length) s.aka = aka.get(s.slug); });
+    // …and a bird answers to what it’s called there: "guillemot" finds the Common Murre.
+    list.forEach((s) => { const also = [...(aka.get(s.slug) || []), ...(s.local_name ? [s.local_name] : [])]; if (also.length) s.aka = also; });
     (d.captive_species || []).forEach((s) => { if (!listed.has(s.slug)) list.push({ ...s, in_dex: false, collection: true }); });
     list.forEach((s) => {
       s.thumb = thumbFor(s);
@@ -697,7 +698,7 @@ async function openCompare(sp, otherSlug) {
   box.classList.remove("hidden");
   let other;
   try {
-    const r = await fetch("/api/species/" + encodeURIComponent(otherSlug));
+    const r = await fetch("/api/species/" + encodeURIComponent(otherSlug) + regionQuery());
     other = await r.json();
     if (!r.ok) throw new Error();
   } catch (_) {
@@ -756,6 +757,7 @@ function bindCallPlayer(root) {
 }
 
 const PLATE_WORDS = {
+  main: { label: "Main photo", ask: "a better photo of the" },
   female: { label: "♀ Female", ask: "a female", credit: "Female photo" },
   young:  { label: "Young", ask: "an immature", credit: "Immature photo" },
 };
@@ -822,21 +824,21 @@ async function openPlateReview() {
       box.innerHTML = `<div class="panelcard">
         <button class="close" aria-label="Close">&times;</button>
         <h2>${queue.length ? "All looked at" : "Nothing waiting"}</h2>
-        <p class="dim">A yes puts the plate on the bird's page beside the others. A no keeps it out, and the next fetch offers a different photo.</p>
+        <p class="dim">A yes went straight on to the bird’s page. A no keeps it out.</p>
       </div>`;
     } else {
       const w = PLATE_WORDS[c.variant] || PLATE_WORDS.female;
       box.innerHTML = `<div class="panelcard femrev">
         <button class="close" aria-label="Close">&times;</button>
-        <h2>Is this ${w.ask} ${esc(c.common_name)}?</h2>
+        <h2>${c.variant === "main" && !c.current ? `Use this for the ${esc(c.common_name)}?` : `Is this ${w.ask} ${esc(c.common_name)}?`}</h2>
         <div class="femrev__pair">
-          <figure>${c.current ? `<img src="${c.current}" alt="">` : '<div class="femrev__none"></div>'}<figcaption>The plate now</figcaption></figure>
-          <figure><img src="${c.url}" alt=""><figcaption>Candidate</figcaption></figure>
+          <figure>${c.current ? `<img src="${c.current}" alt="">` : '<div class="femrev__none"></div>'}<figcaption>${c.variant === "main" ? "The photo now" : "The plate now"}</figcaption></figure>
+          <figure><img src="${c.url}" alt=""><figcaption>${c.variant === "main" ? "New one" : "Candidate"}</figcaption></figure>
         </div>
-        <p class="dim femrev__meta">${esc(c.title || "")}${c.page ? ` — <a href="${c.page}" target="_blank" rel="noopener">on Commons</a>` : ""}${c.credit && c.credit.author ? ` · ${esc(c.credit.author)}` : ""}${c.credit && c.credit.license ? ` · ${esc(c.credit.license)}` : ""}</p>
-        <p class="femrev__what">A yes puts this picture on the ${esc(c.common_name)}'s page as the field guide's ${c.variant === "young" ? "young bird" : "female"}. It doesn't add the bird to your dex.${c.in_dex ? " <b>In your dex.</b>" : ""}</p>
+        <p class="dim femrev__meta">${esc(c.title || "")}${c.page ? ` — <a href="${c.page}" target="_blank" rel="noopener">see the original</a>` : ""}${c.credit && c.credit.author ? ` · ${esc(c.credit.author)}` : ""}${c.credit && c.credit.license ? ` · ${esc(c.credit.license)}` : ""}</p>
+        <p class="femrev__what">${c.variant === "main" ? "A yes swaps it in on the page, the card and the quiz. The old one is kept on the Pi." : `A yes puts this picture on the ${esc(c.common_name)}'s page as the field guide's ${c.variant === "young" ? "young bird" : "female"}. It doesn't add the bird to your dex.`}${c.in_dex ? " <b>In your dex.</b>" : ""}</p>
         <div class="femrev__btns">
-          <button class="btn" data-d="approve">Yes, ${esc(w.ask)}</button>
+          <button class="btn" data-d="approve">Yes, ${c.variant === "main" ? "use it" : esc(w.ask)}</button>
           <button class="btn btn--ghost" data-d="reject">No</button>
           <button class="btn btn--ghost" data-d="skip">Later</button>
         </div>

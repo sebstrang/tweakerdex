@@ -88,7 +88,9 @@ window.TDX_PUBLIC = true;
       if (path.startsWith("/api/species/")) {
         const slug = decodeURIComponent(path.slice("/api/species/".length));
         if (!/^[a-z0-9-]+$/.test(slug)) return reply({ error: "not found" }, 404);
-        return reply(await file(`species/${slug}.json`));
+        const region = q.get("region") || firstRegion();
+        const own = region === "AU" ? [] : await file(`own-${region}.json`).catch(() => []);
+        return reply(await file(`${own.includes(slug) ? "species-" + region : "species"}/${slug}.json`));
       }
       if (path === "/api/trips") return reply(await file("trips.json"));
       if (path === "/api/quiz") return quiz("call", q);

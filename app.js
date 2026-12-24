@@ -34,14 +34,14 @@ async function loadDex() {
   mine = new Map(d.collected.map((b) => [b.slug, b]));
   const listed = new Set(d.region_species.map((b) => b.slug));
   birds = [...d.region_species, ...d.collected.filter((b) => !listed.has(b.slug))]
-    .map((b) => ({ ...b, k: key([b.common_name, b.scientific_name, b.family_common].join(" ")) }));
+    .map((b) => ({ ...b, k: key([b.common_name, b.local_name, b.scientific_name, b.family_common].join(" ")) }));
   info.clear(); wants.clear();
   paintMenu();
   if (loadDex.ready) render();
 }
 function bird(slug) {
   if (info.has(slug)) return Promise.resolve(info.get(slug));
-  if (!wants.has(slug)) wants.set(slug, fetch("/api/species/" + encodeURIComponent(slug)).then((r) => (r.ok ? r.json() : null))
+  if (!wants.has(slug)) wants.set(slug, fetch("/api/species/" + encodeURIComponent(slug) + regionQuery()).then((r) => (r.ok ? r.json() : null))
     .then((d) => { if (d) info.set(slug, d); wants.delete(slug); return d; }).catch(() => { wants.delete(slug); return null; }));
   return wants.get(slug);
 }
@@ -51,8 +51,8 @@ const wild = (m) => shot(m) && !m.captive;
 // The picture that stands for a bird everywhere: yours once you've shot it, the reference photo until then.
 const ours = (slug) => { const m = mine.get(slug); return shot(m) && !m.hero_ref && m.hero_thumb ? m : null; };
 const face = (b) => { const m = ours(b.slug); return m ? `media/${m.hero_thumb}` : b.ref_thumb || b.thumb || ""; };
-const stat = (s) => {
-  const m = mine.get(s);
+const stat = (s, d) => {
+  const m = mine.get(s) || (d && !d.locked ? d : null);     // on its own page: yours even if it's not on this country's list
   return `<span class="st ${shot(m) ? "p" : m ? "s" : "n"}">${shot(m) ? `${m.captive ? "In a collection" : "Photographed"}, ${count(m.capture_count, "photo")}` : m ? "Seen, no photo yet" : "Not seen yet"}</span>`;
 };
 
@@ -214,8 +214,14 @@ const firstBits = (d) => {                                  // enough to check i
   return note || (d.blurb || "").replace(/^((?:[^.]|\.\d)+\.).*/s, "$1");
 };
 const spread = (v, s) => (v == null ? "" : v > .75 ? "Across most of " + s : v > .4 ? "Over a good part of " + s : v > .05 ? "A few parts of " + s : "Hardly ever in " + s);
-const meta = (b) => (isAU() && RLABEL[b.rarity]) || "";
-const card = (b, st) => `<a class="card" href="#/bird/${b.slug}" data-slug="${b.slug}"><img src="${esc(face(b))}"${ours(b.slug) ? ' class="own"' : ""} width="480" height="672" loading="lazy" alt=""><div>${stat(b.slug)}${ours(b.slug)?.has_video ? ` <span class="hasfilm" title="Has film">${PLAYMARK}</span>` : ""}<h3>${esc(b.common_name)}</h3><i>${esc(b.scientific_name || "")}</i><p></p><small data-st="${st || ""}">${esc(meta(b))}</small></div></a>`;
+// Where a region has its own records (app/data/local_<REGION>.csv): how far the bird is spread, and when it's about.
+const reach = (v, s) => (v == null ? "" : v > .75 ? "Most of " + s : v > .4 ? "Much of " + s : v > .12 ? "Parts of " + s : v > .02 ? "A few parts of " + s : "Very few places in " + s);
+const about = (x) => { const w = x && reach(x.spread, NAMES[state.region]); return w ? w + (x.season ? ", " + x.season.replace(/^(All|Mostly)/, (m) => m.toLowerCase()) : "") : ""; };
+const meta = (b) => (isAU() && RLABEL[b.rarity]) || about(b);
+// The bird's name there, when it's a different one: Guillemot for Common Murre, but not Wigeon for Eurasian Wigeon.
+const flat = (s) => norm(s || "").replace(/ /g, "");
+const localName = (name, local) => (local && !flat(name).includes(flat(local)) ? `<span class="aka">${esc(local)} in ${NAMES[state.region]}</span>` : "");
+const card = (b, st) => `<a class="card" href="#/bird/${b.slug}" data-slug="${b.slug}"><img src="${esc(face(b))}"${ours(b.slug) ? ' class="own"' : ""} width="480" height="672" loading="lazy" alt=""><div>${stat(b.slug)}${ours(b.slug)?.has_video ? ` <span class="hasfilm" title="Has film">${PLAYMARK}</span>` : ""}<h3>${esc(b.common_name)}</h3>${localName(b.common_name, b.local_name)}<i>${esc(b.scientific_name || "")}</i><p></p><small data-st="${st || ""}">${esc(meta(b))}</small></div></a>`;
 function fill(el) {
   bird(el.dataset.slug).then((d) => {
     if (!d || !el.isConnected) return;
@@ -315,17 +321,26 @@ function mapOf(d, code) {
   const g = GEO[code]; if (!g) return "";
   const [, , W, H] = g.box.split(" ").map(Number), X = (lon) => (lon - g.lon) * g.kx, Y = (lat) => (g.lat - lat) * g.ky;
   const inside = (p) => p.lat != null && p.lon != null && X(p.lon) > 0 && X(p.lon) < W - 8 && Y(p.lat) > 0 && Y(p.lat) < H - 8;
-  const spots = code === "AU" ? d.hotspots || [] : [], shots = (d.captures || []).filter(inside), pins = (d.pins || []).filter(inside), can = !PUBLIC && !d.locked && code === state.region;
-  if (!spots.length && !shots.length && !pins.length && !can) return "";
-  const cov = code === "AU" && Object.entries(d.coverage || {}).filter(([, v]) => v > .05).sort((a, b) => b[1] - a[1]).map(([s]) => s);
-  return `<div class="map"><h3>${code === state.region && spots.length ? "Where it lives" : `In ${NAMES[code]}`}</h3><svg viewBox="${g.box}" class="${can ? "can" : ""}" data-code="${code}" role="img" aria-label="Map of ${NAMES[code]}${spots.length ? " with dots where this bird is recorded" : ""}">
-    <defs><clipPath id="clip-${code}"><path d="${g.d}"/></clipPath></defs><path d="${g.d}" fill="#f7f8f4" stroke="var(--ink)" stroke-opacity=".38" stroke-width="1.1" stroke-linejoin="round"/>
+  const home = code === state.region, spots = home && code === "AU" ? d.hotspots || [] : [], sq = home && g.dx ? (d.local?.squares || "").split(" ").filter(Boolean) : [], shots = (d.captures || []).filter(inside), pins = (d.pins || []).filter(inside), can = !PUBLIC && !d.locked && home;
+  if (!spots.length && !sq.length && !shots.length && !pins.length && !can) return "";
+  // Squares come as "x.y", with a star where the bird is a regular.
+  const at = (list) => list.map((s) => { const [x, y] = s.split(".").map(parseFloat); return `M${((x + .5) * g.dx * g.kx).toFixed(1)} ${((y + .5) * g.dy * g.ky).toFixed(1)}h0`; }).join("");
+  const often = sq.filter((s) => s.endsWith("*")), odd = sq.filter((s) => !s.endsWith("*"));
+  const dots = (path, width, o) => (path ? `<path clip-path="url(#clip-${code})" d="${path}" stroke="var(--ink)" stroke-width="${width}" stroke-linecap="round" opacity="${o}"/>` : "");
+  const cov = spots.length && Object.entries(d.coverage || {}).filter(([, v]) => v > .05).sort((a, b) => b[1] - a[1]).map(([s]) => s);
+  return `<div class="map"><h3>${spots.length || often.length ? "Where it lives" : odd.length ? "Where it’s turned up" : `In ${NAMES[code]}`}</h3><svg viewBox="${g.box}" class="${can ? "can" : ""}" data-code="${code}" role="img" aria-label="Map of ${NAMES[code]}${spots.length || sq.length ? " with dots where this bird is recorded" : ""}">
+    <defs><clipPath id="clip-${code}"><path d="${g.d}"/></clipPath></defs>${g.rest ? `<path d="${g.rest}" fill="#f7f8f4" fill-opacity=".4" stroke="var(--ink)" stroke-opacity=".16" stroke-width=".9" stroke-linejoin="round"/>` : ""}<path d="${g.d}" fill="#f7f8f4" stroke="var(--ink)" stroke-opacity=".38" stroke-width="1.1" stroke-linejoin="round"/>
     ${spots.length ? `<path clip-path="url(#clip-${code})" d="${spots.map(([a, o]) => `M${X(o).toFixed(1)} ${Y(a).toFixed(1)}h0`).join("")}" stroke="var(--ink)" stroke-width="4.6" stroke-linecap="round" opacity=".7"/>` : ""}
+    ${dots(at(odd), 2.2, .5)}${dots(at(often), 4.6, .7)}
     ${shots.map((c) => `<circle class="ph" cx="${X(c.lon).toFixed(1)}" cy="${Y(c.lat).toFixed(1)}" r="6.5"><title>${esc([day(c.taken_at), c.location].filter(Boolean).join(", "))}</title></circle>`).join("")}
     ${pins.map((p) => `<circle class="pin" data-pin="${p.id}" cx="${X(p.lon).toFixed(1)}" cy="${Y(p.lat).toFixed(1)}" r="6.5"><title>Your pin. Click to take it off.</title></circle>`).join("")}</svg>
-    <p class="keys">${spots.length ? '<small class="key">Recorded here</small>' : ""}${shots.length ? '<small class="key y">Your photo</small>' : ""}<small class="key z"${pins.length ? "" : " hidden"}>Your pin</small></p>
-    ${cov?.length ? `<small>Found in ${cov.join(", ")}.</small>` : ""}${can ? `<small class="hint">${spots.length || shots.length ? "" : ""}Click the map to pin where you saw it.</small>` : ""}</div>`;
+    <p class="keys">${spots.length ? '<small class="key">Recorded here</small>' : ""}${often.length ? '<small class="key">Regular here</small>' : ""}${odd.length ? '<small class="key o">Now and then</small>' : ""}${shots.length ? '<small class="key y">Your photo</small>' : ""}<small class="key z"${pins.length ? "" : " hidden"}>Your pin</small></p>
+    ${sq.length ? `<small>${esc(reach(d.local.spread, NAMES[code]))}. Records since 2015, from <a href="https://www.gbif.org" target="_blank" rel="noopener">GBIF</a>.${d.local.private ? " Few public records for this one, so it may be in more places." : ""}</small>` : ""}${cov?.length ? `<small>Found in ${cov.join(", ")}.</small>` : ""}${can ? `<small class="hint">Click the map to pin where you saw it.</small>` : ""}</div>`;
 }
+// Its year: how often it's reported each month, against its best month.
+const LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const yearOf = (d) => { const L = d.local; if (!L?.season) return ""; const now = new Date().getMonth();
+  return `<div class="year"><h3>When it’s there</h3><p>${esc(L.season)}</p>${!L.months ? "" : `<ol>${L.months.map((v, i) => `<li${i === now ? ' class="now" aria-current="date"' : ""} title="${LONG[i]}"><span style="height:${Math.max(Math.round(v * .7), 2)}px"></span><small aria-hidden="true">${LONG[i][0]}</small></li>`).join("")}</ol>`}</div>`; };
 const STAR = (on) => `<svg viewBox="0 0 24 24" width="18" height="18" fill="${on ? "currentColor" : "none"}" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.6 9.7l5.8-.8z"/></svg>`;
 const frame = (c, i) => `<figure class="shot">${c.thumb || c.display ? `<button type="button" class="open" data-i="${i}" aria-label="See it full screen">${whole(c, "", "Your photo").replace("<img", '<img loading="lazy"')}${c.kind === "video" ? `<span class="film">${PLAYMARK}${c.duration ? fmtDuration(c.duration) : "Film"}</span>` : ""}</button>` : '<div class="wait">The Pi hasn’t made a web copy of this one.</div>'}
   <figcaption><b>${day(c.taken_at) || "No date"}${c.location ? `, ${esc(c.location)}` : ""}</b>${c.note ? ` <em>${esc(c.note)}</em>` : ""}${c.exposure || c.camera ? `<small>${esc([c.exposure, c.camera].filter(Boolean).join(", "))}</small>` : ""}
@@ -337,19 +352,20 @@ async function drawBird(slug) {
   if (location.hash !== "#/bird/" + slug) return;
   if (!d) { el.innerHTML = `<h1>${b0 ? esc(b0.common_name) : "That bird isn’t in the list"}</h1><p class="sub">${b0 ? "Couldn’t reach the Pi. Try again in a moment." : ""}</p>`; return; }
   d.slug = slug;
+  const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
   const caps = d.captures || [], big = d.card_ref && d.ref_photo ? null : lead(d), [note, conf] = (d.id_note || "").split("Confusion:"), at = order.indexOf(slug), prev = order[at - 1], next = at >= 0 ? order[at + 1] : undefined;
   const name = (s) => esc(birds.find((b) => b.slug === s)?.common_name || "");
   const hero = big ? `<button type="button" class="open" data-i="${caps.indexOf(big)}" aria-label="See it full screen">${big.kind === "video" && big.video ? `<video src="${esc(big.video)}" poster="${esc(big.display || "")}"${big.width ? ` width="${big.width}" height="${big.height}"` : ""} muted autoplay loop playsinline></video>` : `<img src="${esc(big.display || heroSrc(big))}"${big.width ? ` width="${big.width}" height="${big.height}"` : ""} alt="Your photo of ${esc(d.common_name)}">`}</button><small>Your ${big.kind === "video" ? "film" : "photo"}${big.taken_at ? `, ${day(big.taken_at)}` : ""}${big.location ? `, ${esc(big.location)}` : ""}</small>`
     : `${d.ref_photo ? `<img src="${esc(d.ref_photo)}" width="480" height="672" alt="${esc(d.common_name)}">` : ""}<small>Reference photo. ${credit(d.ref_credit)}</small>`;
-  const codes = [state.region, ...Object.keys(GEO).filter((c) => c !== state.region && (c === "AU" ? (d.hotspots || []).length : 1))];
+  const codes = [state.region, ...Object.keys(GEO).filter((c) => c !== state.region)];   // another country's map only shows for your own photos there
   const maps = codes.map((c) => mapOf(d, c)).filter(Boolean);
   const plates = platesRow(d) || (big && d.ref_photo ? `<div class="sexes"><figure><img src="${esc(d.ref_photo)}" loading="lazy" alt=""><figcaption>Reference photo</figcaption></figure><div class="sexes__credit">${credit(d.ref_credit)}</div></div>` : "");
   el.innerHTML = `<div class="crumbs"><a class="link" id="back" href="${listHash}">${{ "#/find": "Back to your search", "#/mine": "My birds", "#/trips": "Trips" }[listHash] || "All birds"}</a><span>${prev ? `<a class="link" href="#/bird/${prev}" title="Left arrow">‹ ${name(prev)}</a>` : ""}${next ? `<a class="link" href="#/bird/${next}" title="Right arrow">${name(next)} ›</a>` : ""}</span></div>
-  <div class="duo"><div class="mine">${hero}</div><div class="facts">${stat(slug)}<h1>${esc(d.common_name)}</h1><i>${esc(d.scientific_name)}</i><p class="blurb">${esc(d.blurb || "")}${d.blurb_source ? ` <a class="src" href="${esc(d.blurb_source)}" target="_blank" rel="noopener">Wikipedia</a>` : ""}</p>${callBar(d)}
+  <div class="duo"><div class="mine">${hero}</div><div class="facts">${stat(slug, d)}<h1>${esc(d.common_name)}</h1>${localName(d.common_name, d.local?.local_name)}<i>${esc(d.scientific_name)}</i><p class="blurb">${esc(d.blurb || "")}${d.blurb_source ? ` <a class="src" href="${esc(d.blurb_source)}" target="_blank" rel="noopener">Wikipedia</a>` : ""}</p>${callBar(d)}
     ${d.locked ? `<div class="row"><button type="button" class="btn" data-seen="1">I’ve seen this one</button><small>No photo needed.</small></div>` : d.seen_only ? `<div class="row seenrow"><label>Seen on <input type="date" id="seenday" value="${esc((d.seen_at || "").slice(0, 10))}" max="${todayISO()}"></label><button type="button" class="link" data-seen="0">Take it off my list</button></div>` : ""}
-    ${maps.length ? `<div class="maps">${maps.join("")}</div>` : ""}</div></div>
+    ${yearOf(d)}${maps.length ? `<div class="maps">${maps.join("")}</div>` : ""}</div></div>
   ${note?.trim() || plates ? `<section class="tell">${note?.trim() ? `<div><h2>How to tell it</h2><p>${esc(note.trim())}</p></div>` : ""}${plates}</section>` : ""}
-  ${d.confusions?.length ? `<section class="cmp"><h2>Easy to confuse with</h2>${conf ? `<p class="lede">${esc(conf.trim())}</p>` : ""}<div class="twins"><figure><img src="media/ref/${slug}.jpg" width="480" height="672" loading="lazy" alt=""><figcaption><b>${esc(d.common_name)}</b><small>This one</small></figcaption></figure>${d.confusions.map((c) => `<figure><a href="#/bird/${c.slug}"><img src="media/ref/${c.slug}.jpg" width="480" height="672" loading="lazy" alt=""></a><figcaption><b><a href="#/bird/${c.slug}">${esc(c.common_name)}</a></b><button type="button" class="link" data-cmp="${c.slug}">Compare side by side</button></figcaption></figure>`).join("")}</div></section>` : conf ? `<section class="cmp"><h2>Easy to confuse with</h2><p class="lede">${esc(conf.trim())}</p></section>` : ""}
+  ${d.confusions?.length ? `<section class="cmp"><h2>Easy to confuse with</h2>${conf ? `<p class="lede">${esc(cap(conf.trim()))}</p>` : ""}<div class="twins"><figure><img src="${esc(d.ref_photo || caps[0]?.thumb || "")}" width="480" height="672" loading="lazy" alt="" onerror="this.removeAttribute('src')"><figcaption><b>${esc(d.common_name)}</b><small>This one</small></figcaption></figure>${d.confusions.map((c) => `<figure><a href="#/bird/${c.slug}"><img src="${esc(c.ref_photo || "")}" width="480" height="672" loading="lazy" alt="" onerror="this.removeAttribute('src')"></a><figcaption><b><a href="#/bird/${c.slug}">${esc(c.common_name)}</a></b><button type="button" class="link" data-cmp="${c.slug}">Compare side by side</button></figcaption></figure>`).join("")}</div></section>` : conf ? `<section class="cmp"><h2>Easy to confuse with</h2><p class="lede">${esc(cap(conf.trim()))}</p></section>` : ""}
   ${caps.length ? `<section class="yours"><h2>${caps.length === 1 ? "Your photo" : `Your ${caps.length} photos`}</h2><p class="sub">${d.first_seen ? `First on ${day(d.first_seen)}` : ""}${d.last_seen && d.last_seen.slice(0, 10) !== (d.first_seen || "").slice(0, 10) ? `, most recently ${day(d.last_seen)}` : ""}</p><div class="shots">${caps.map(frame).join("")}</div></section>` : ""}
   <section class="small"><p>${[d.family_common || d.family, d.family_common && d.family, d.order_name, isAU() && RLABEL[d.rarity]].filter(Boolean).map(esc).join(", ")}${d.verified === false ? ", name not checked" : ""}</p>${caps.length ? `<details><summary>Change this bird</summary>${d.ref_photo ? `<p>Picture it leads with: <button type="button" class="pickb" data-ref="0" aria-pressed="${!d.card_ref}">Yours</button> <button type="button" class="pickb" data-ref="1" aria-pressed="${!!d.card_ref}">Reference photo</button></p>` : ""}<p><button type="button" class="link" id="dropbird">Take this bird off my list</button> <small>For one that turned out to be something else. Its photos move to the _removed folder, nothing is deleted.</small></p></details>` : ""}</section>`;
   bindBird(el, d, caps);
