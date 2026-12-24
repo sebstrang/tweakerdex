@@ -10,14 +10,14 @@
 <link rel="preload" href="f/im.woff2" as="font" type="font/woff2" crossorigin>
 <script>
 // The Pi lets browsers keep files for a week. Ask for the version first, so a phone never sits on an old copy.
-window.BUILD = "1c8f89e2";
+window.BUILD = "6a574ccd";
 fetch("version.json", { cache: "no-store" }).then((r) => r.json()).then((v) => {
   if (v.build === BUILD || sessionStorage.getItem("tdx-asked") === v.build) return;
   sessionStorage.setItem("tdx-asked", v.build);
   fetch(location.pathname, { cache: "reload" }).then(() => location.reload());
 }).catch(() => {});
 </script>
-<link rel="stylesheet" href="look.css?v=1c8f89e2">
+<link rel="stylesheet" href="look.css?v=6a574ccd">
 </head>
 <body>
 <header id="top"><div class="bar">
@@ -54,10 +54,10 @@ fetch("version.json", { cache: "no-store" }).then((r) => r.json()).then((v) => {
 <div id="toast" class="toast hidden" role="status"></div>
 
 <script src="poems.js"></script>
-<script src="geo.js?v=1c8f89e2"></script>
-<script src="weeks.js?v=1c8f89e2"></script>
-<script src="public.js?v=1c8f89e2"></script>
-<script src="engine.js?v=1c8f89e2"></script>
-<script src="app.js?v=1c8f89e2"></script>
+<script src="geo.js?v=6a574ccd"></script>
+<script src="weeks.js?v=6a574ccd"></script>
+<script src="public.js?v=6a574ccd"></script>
+<script src="engine.js?v=6a574ccd"></script>
+<script src="app.js?v=6a574ccd"></script>
 </body>
 </html>
