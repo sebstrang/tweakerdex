@@ -27,7 +27,8 @@ let mine = new Map(), birds = [];
 const info = new Map(), wants = new Map();
 const key = (s) => norm(s).replace(/\bgrey\b/g, "gray").replace(/\bgrey/g, "gray");
 async function loadDex() {
-  const r = await fetch("/api/dex" + regionQuery());
+  const early = window.EARLY_DEX; window.EARLY_DEX = null;      // index.html asked already; good for the first load only
+  const r = (early && await early) || await fetch("/api/dex" + regionQuery());
   if (!r.ok) throw new Error("the Pi answered " + r.status);
   const d = state.dex = await r.json();
   if (d.region_code) state.region = d.region_code;
@@ -516,4 +517,11 @@ function render() {
 addEventListener("hashchange", route);
 const offline = (e) => { console.error(e); toast("Couldn’t reach the Pi. Check the connection, then reload.", 9000); };
 poem(); chips();
-loadDex().then(() => { loadDex.ready = true; return route(); }).then(() => { window.ready = 1; }).catch(offline);
+loadDex().then(() => { loadDex.ready = true; return route(); }).then(() => { window.ready = 1; howLong(); }).catch(offline);
+// Tell the Pi how long this took (its log only): the slow part is the way here, which the Pi can't see for itself.
+function howLong() {
+  const n = performance.getEntriesByType("navigation")[0];
+  if (PUBLIC || !n) return;
+  const q = { ready: performance.now(), connect: n.connectEnd - n.connectStart, answer: n.responseStart - n.requestStart, redirect: n.redirectEnd - n.redirectStart };
+  fetch("/api/speed?" + Object.entries(q).map(([k, v]) => `${k}=${Math.round(v)}`).join("&")).catch(() => {});
+}
